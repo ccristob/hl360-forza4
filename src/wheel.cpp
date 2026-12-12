@@ -1,4 +1,4 @@
-#include "wheel.h"
+﻿#include "wheel.h"
 #include "wheel_effects.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -10,19 +10,6 @@
 #include <mutex>
 #include <thread>
 #include <cstdio>
-#include <cstdio>
-#include <cstdarg>
-
-static void FfbDiagnostic(const char* format, ...) {
-  if (auto* f = std::fopen("ffb-diagnostic.log", "a")) {
-    va_list args;
-    va_start(args, format);
-    std::vfprintf(f, format, args);
-    va_end(args);
-    std::fputc('\n', f);
-    std::fclose(f);
-  }
-}
 
 namespace fm4::wheel {
 namespace {
@@ -89,7 +76,6 @@ struct DeviceMonitor::Impl {
   uint64_t generation = 0;
   std::string haptic_status;
   std::thread thread;
-  int diagnostic_state = -1;
 
   Impl(bool launcher, bool caller) : launcher(launcher), caller_thread(caller) {
     if (!caller_thread) thread = std::thread([this] {
@@ -230,10 +216,8 @@ struct DeviceMonitor::Impl {
           if (SDL_UpdateHapticEffect(haptic, ids[i], &output)) {
             applied[i] = output;
             applied_at[i] = now;
-            FfbDiagnostic("FFB persistent: neutralized slot %zu", i+1);
             continue;
           }
-          FfbDiagnostic("FFB persistent: neutralize failed: %s", SDL_GetError());
         }
         if (ids[i] >= 0 && running[i]) SDL_StopHapticEffect(haptic, ids[i]);
         running[i] = false;
@@ -244,17 +228,21 @@ struct DeviceMonitor::Impl {
       // 10 ms, conditions 40 ms.
       const auto interval = output.type == SDL_HAPTIC_CONSTANT ? 10ms : 40ms;
       if (!same && (ids[i] < 0 || now - applied_at[i] >= interval)) {
-        if (ids[i] >= 0 && applied[i].type != output.type) { FfbDiagnostic("FFB diagnostic: recreate slot %zu running %d", i+1, int(running[i])); SDL_StopHapticEffect(haptic, ids[i]); SDL_DestroyHapticEffect(haptic, ids[i]); ids[i] = -1; running[i] = false; }
+        if (ids[i] >= 0 && applied[i].type != output.type) {
+          SDL_StopHapticEffect(haptic, ids[i]);
+          SDL_DestroyHapticEffect(haptic, ids[i]);
+          ids[i] = -1;
+          running[i] = false;
+        }
         if (ids[i] < 0) ids[i] = SDL_CreateHapticEffect(haptic, &output);
-        else if (!SDL_UpdateHapticEffect(haptic, ids[i], &output)) { haptic_status = SDL_GetError(); FfbDiagnostic("FFB diagnostic: SDL error %s", haptic_status.c_str()); continue; }
-        if (ids[i] < 0) { haptic_status = SDL_GetError(); FfbDiagnostic("FFB diagnostic: SDL error %s", haptic_status.c_str()); continue; }
+        else if (!SDL_UpdateHapticEffect(haptic, ids[i], &output)) { haptic_status = SDL_GetError(); continue; }
+        if (ids[i] < 0) { haptic_status = SDL_GetError(); continue; }
         applied[i] = output;
         applied_at[i] = now;
       }
       if (ids[i] >= 0 && !running[i]) {
         running[i] = SDL_RunHapticEffect(haptic, ids[i], 1);
-        if (!running[i]) { haptic_status = SDL_GetError(); FfbDiagnostic("FFB diagnostic: start failed slot %zu: %s", i+1, haptic_status.c_str()); }
-        else FfbDiagnostic("FFB diagnostic: started slot %zu", i+1);
+        if (!running[i]) haptic_status = SDL_GetError();
       }
     }
   }
@@ -294,7 +282,11 @@ struct DeviceMonitor::Impl {
     }
     if (test_stage == 0 || now < test_next || !haptic) return;
     if (test_stage == 3) {
-      if (test_id >= 0) { SDL_StopHapticEffect(haptic, test_id); SDL_DestroyHapticEffect(haptic, test_id); test_id = -1; }
+      if (test_id >= 0) {
+        SDL_StopHapticEffect(haptic, test_id);
+        SDL_DestroyHapticEffect(haptic, test_id);
+        test_id = -1;
+      }
       haptic_status = "Pulled \"" + open[haptic_owner].device.name +
                       "\" LEFT, then RIGHT (" + std::to_string(s.ffb_strength) +
                       " % strength). If it pulled right first, tick Reverse force direction.";
@@ -319,9 +311,12 @@ struct DeviceMonitor::Impl {
     } else {
       ok = test_id >= 0 && SDL_UpdateHapticEffect(haptic, test_id, &pulse);
     }
-    FfbDiagnostic("FFB persistent test: stage %d level %d success %d", test_stage, int(pulse.constant.level), int(ok));
     if (!ok) {
-      if (test_id >= 0) { SDL_StopHapticEffect(haptic, test_id); SDL_DestroyHapticEffect(haptic, test_id); test_id = -1; }
+      if (test_id >= 0) {
+        SDL_StopHapticEffect(haptic, test_id);
+        SDL_DestroyHapticEffect(haptic, test_id);
+        test_id = -1;
+      }
       haptic_status = std::string("The device refused a constant force: ") + SDL_GetError();
       test_stage = 0;
       test_cooldown = now + 750ms;
@@ -370,11 +365,6 @@ struct DeviceMonitor::Impl {
     RunTest(s, now);
     if (haptic && test_stage == 0 && !launcher) {
       const bool focused = active;
-      const int state = mode != FfbMode::kEffects ? 0 : !focused ? 1 : !in_race ? 2 : !ForceOutputAllowed(focused, in_race, beat, now) ? 3 : 4;
-      if (state != diagnostic_state) {
-        diagnostic_state = state;
-        FfbDiagnostic("FFB diagnostic: gate %d (0=mode,1=focus,2=driving,3=heartbeat,4=allowed)", state);
-      }
       if (mode == FfbMode::kEffects && ForceOutputAllowed(focused, in_race, beat, now)) ApplyEffects(s, effects, starts, now);
       else StopEffects();
       const bool rumbling = mode != FfbMode::kOff && focused && now - rumble_at < 500ms;
@@ -411,12 +401,10 @@ void DeviceMonitor::UpdateForce(ForceEffect e) {
 void DeviceMonitor::OperateForce(int id, bool start) {
   if (id < 1 || id > 5) return;
   std::lock_guard lock(impl_->mutex);
-  if (impl_->playing[id - 1] != start) FfbDiagnostic("FFB diagnostic: operate slot %d start %d", id, int(start));
   impl_->playing[id - 1] = start;
 }
 void DeviceMonitor::ClearForce() {
   std::lock_guard lock(impl_->mutex);
-  FfbDiagnostic("FFB diagnostic: reset effects");
   impl_->playing.fill(false);
   impl_->driving = false;
 }
