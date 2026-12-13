@@ -12,8 +12,8 @@
 // what those two callers get, the 1280x720 main viewport only, so the game's
 // own camera is untouched.
 //
-// Seat forward is the matrix axis (a row or a column: which is not certain)
-// that stays in line with the car's motion while driving, learned and saved.
+// Experimental: apply seat offsets directly to the stored translation,
+// without rotating them by the camera orientation.
 #include "camera_view.h"
 
 #include <algorithm>
@@ -56,8 +56,7 @@ REXCVAR_DEFINE_STRING(camera_views, "", "FM4/Camera",
                       "Adjustments per camera view, view=fov degrees,height m,forward m,right m;... "
                       "(written to fm4.camera.toml by the game)");
 REXCVAR_DEFINE_INT32(camera_view_axis, 0, "FM4/Camera",
-                     "The seat's forward axis in the camera matrix: 1 row 0, 2 row 2, 3 column 0, "
-                     "4 column 2, negative backwards; 0 learns it from the car's motion");
+                     "Legacy setting; ignored by direct translation seat adjustment");
 
 namespace fm4::camera {
 namespace {
@@ -151,19 +150,6 @@ uint32_t g_view = ~0u;  // this frame's
 Clock::time_point g_changed;
 std::array<Clock::time_point, kActions> g_next{};
 uint32_t g_was_held = 0;
-// The seat's forward axis (camera_view_axis), learned from the car's motion
-// when 0: per candidate axis, the sums of |cos| and cos to the motion.
-int g_axis = 0;
-struct Candidate {
-  float aligned = 0, along = 0;
-};
-std::array<Candidate, 4> g_candidates{};
-int g_samples = 0;
-uint32_t g_learn_view = ~0u;
-float g_last_pos[3] = {};
-bool g_has_last = false;
-
-
 float Parse(std::string_view text) {
   float value = 0;
   std::from_chars(text.data(), text.data() + text.size(), value);
@@ -172,7 +158,6 @@ float Parse(std::string_view text) {
 
 void Load() {
   g_loaded = true;
-  g_axis = std::clamp(REXCVAR_GET(camera_view_axis), -4, 4);
   const std::string text = REXCVAR_GET(camera_views);
   std::string_view rest = text;
   while (!rest.empty()) {
@@ -214,7 +199,7 @@ void Save() {
     std::ofstream out(tmp, std::ios::trunc);
     out << "# The game's camera adjustments (field of view, seat position) per camera view.\n"
            "# Written by the game as they change; delete this file to reset them all.\n"
-        << fmt::format("camera_views = \"{}\"\ncamera_view_axis = {}\n", views, g_axis);
+        << fmt::format("camera_views = \"{}\"\ncamera_view_axis = {}\n", views, 0);
     if (!out) {
       REXLOG_WARN("Camera: could not write {}", tmp.string());
       return;
@@ -284,58 +269,6 @@ void Tick(uint32_t view) {
   if (g_dirty && !held && now - g_changed > std::chrono::seconds(1)) Save();
 }
 
-// Candidate axis i (0-3: row 0, row 2, column 0, column 2) of a camera matrix.
-void Axis(const float (&m)[16], int i, float (&out)[3]) {
-  for (int k = 0; k < 3; ++k) out[k] = i < 2 ? m[(i == 0 ? 0 : 8) + k] : m[4 * k + (i == 2 ? 0 : 2)];
-  const float length = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-  for (float& v : out) v = length > 0 ? v / length : 0.0f;
-}
-
-// Learns which of the matrix's axes points the way the car drives: over two
-// seconds of driving in one view, the one that stays most in line with the
-// motion. The sign is the way it moves.
-void Learn(const float (&m)[16], uint32_t view) {
-  const float* pos = m + 12;
-  if (view != g_learn_view) {
-    g_learn_view = view;
-    g_candidates = {};
-    g_samples = 0;
-    g_has_last = false;
-  }
-  if (g_has_last) {
-    const float d[3] = {pos[0] - g_last_pos[0], pos[1] - g_last_pos[1], pos[2] - g_last_pos[2]};
-    const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    // 3 m/s up to a camera cut, at 60 fps.
-    if (length > 0.05f && length < 3.0f) {
-      for (int i = 0; i < 4; ++i) {
-        float axis[3];
-        Axis(m, i, axis);
-        const float cos = (d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2]) / length;
-        g_candidates[i].aligned += std::abs(cos);
-        g_candidates[i].along += cos;
-      }
-      if (++g_samples >= 120) {
-        int best = 0;
-        for (int i = 1; i < 4; ++i)
-          if (g_candidates[i].aligned > g_candidates[best].aligned) best = i;
-        const float mean = g_candidates[best].aligned / float(g_samples);
-        // Not yet in line (cornering hard, a camera fly-by): try again.
-        if (mean > 0.9f) {
-          g_axis = (best + 1) * (g_candidates[best].along > 0 ? 1 : -1);
-          static const char* names[] = {"row 0", "row 2", "column 0", "column 2"};
-          REXLOG_INFO("Camera: forward is {}{} of the camera matrix (in line {:.2f}, learned from the car's motion)",
-                      g_axis > 0 ? "+" : "-", names[best], mean);
-          Save();
-        }
-        g_candidates = {};
-        g_samples = 0;
-      }
-    }
-  }
-  std::copy(pos, pos + 3, g_last_pos);
-  g_has_last = true;
-}
-
 // The main view, 1280x720 (r31 + 8 its viewport: width at +8, height at +12).
 bool MainView(const PPCContext& ctx, uint8_t* base) {
   const uint32_t viewport = ctx.r31.u32 + 8;
@@ -363,7 +296,9 @@ void ReleaseKeys() {
 // The description's camera-to-world matrix (r3 + 0xC0), for the main view's
 // camera (lr 0x822CA784, read into registers) and culling view (0x822CAA04,
 // copied to r1 + 0x70). The seat offset goes into a copy at the caller's
-// r1 + 0x70: free at the first call, the copy's own place at the second.
+// r1 + 0x70 for the first call. For the second call, use a separate
+// temporary below the guest stack pointer: the caller immediately copies
+// and rearranges all four rows before making another guest call.
 extern "C" void __imp__sub_82390070(PPCContext& __restrict ctx, uint8_t* base);
 extern "C" void sub_82390070(PPCContext& __restrict ctx, uint8_t* base) {
   using namespace fm4::camera;
@@ -379,30 +314,17 @@ extern "C" void sub_82390070(PPCContext& __restrict ctx, uint8_t* base) {
   std::lock_guard lock(g_mutex);
   if (caller == 0x822CA784u) {
     Tick(view);
-    if (!g_axis) Learn(m, view);
   }
   const Adjust* a = Current(view);
   if (!a || (!a->height && !a->forward && !a->lateral)) return;
-  // The eye moves along the camera's up axis (row 1 or column 1, alike for a
-  // level camera) and the learned forward axis (row 2 until it is learned).
-  const int candidate = g_axis ? std::abs(g_axis) - 1 : 1;
-  float up[3], axis[3];
-  for (int k = 0; k < 3; ++k) up[k] = candidate < 2 ? m[4 + k] : m[4 * k + 1];
-  const float up_length = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
-  for (float& v : up) v = up_length > 0 ? v / up_length : 0.0f;
-  Axis(m, candidate, axis);
-  const float forward = a->forward * float(g_axis < 0 ? -1 : 1);
-  // The lateral axis is perpendicular to up and the signed forward axis.
-  // Positive lateral is right in the assumed right-handed seat basis.
-  const float sign = g_axis < 0 ? -1.0f : 1.0f;
-  float right[3] = {sign * (up[1] * axis[2] - up[2] * axis[1]),
-                    sign * (up[2] * axis[0] - up[0] * axis[2]),
-                    sign * (up[0] * axis[1] - up[1] * axis[0])};
-  const float right_length = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
-  for (float& v : right) v = right_length > 0 ? v / right_length : 0.0f;
-  for (int i = 0; i < 3; ++i)
-    m[12 + i] += up[i] * a->height + axis[i] * forward + right[i] * a->lateral;
-  const uint32_t copy = ctx.r1.u32 + 0x70;
+  // Test the translation's native coordinate basis directly. The diagnostic
+  // shows travel along stored Z even when the rotation changes with heading.
+  // Preserve the signs of the previously working near-identity basis.
+  m[12] += a->lateral;
+  m[13] += a->height;
+  m[14] += a->forward;
+  const uint32_t copy = caller == 0x822CAA04u
+      ? ctx.r1.u32 - 0x40u : ctx.r1.u32 + 0x70u;
   for (int i = 0; i < 16; ++i) REX_STORE_U32(copy + 4 * i, std::bit_cast<uint32_t>(m[i]));
   ctx.r3.u64 = copy;
 }
