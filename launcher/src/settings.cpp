@@ -49,6 +49,8 @@ const KeyBind kDefaultBinds[] = {
     {"camera_seat_down", "Seat down", "Asiento abajo", "Seat position", "Posición del asiento", "PageDown", {}, true},
     {"camera_seat_forward", "Seat forward", "Asiento adelante", "Seat position", "Posición del asiento", "Home", {}, true},
     {"camera_seat_back", "Seat back", "Asiento atrás", "Seat position", "Posición del asiento", "End", {}, true},
+    {"camera_seat_left", "Seat left", "Asiento izquierda", "Seat position", "Posición del asiento", "Ctrl+Left", {}, true},
+    {"camera_seat_right", "Seat right", "Asiento derecha", "Seat position", "Posición del asiento", "Ctrl+Right", {}, true},
     {"camera_seat_reset", "Seat: default", "Asiento: original", "Seat position", "Posición del asiento", "Insert", {}, true},
 };
 
@@ -255,6 +257,7 @@ void Settings::ResetDisplay() {
   exterior_shadows = defaults.exterior_shadows;
   car_detail = defaults.car_detail;
   full_rate_mirror = defaults.full_rate_mirror;
+  cockpit_virtual_mirror = defaults.cockpit_virtual_mirror;
   full_rate_bloom = defaults.full_rate_bloom;
   soft_particles = defaults.soft_particles;
   scenery_shadows = defaults.scenery_shadows;
@@ -316,6 +319,7 @@ bool Settings::Load(const std::filesystem::path& file) {
   ReadInt(t, "scenario_car_detail", car_detail);
   car_detail = std::clamp(car_detail, 0, 2);
   Read(t, "scenario_full_rate_mirror", full_rate_mirror);
+  Read(t, "cockpit_virtual_mirror", cockpit_virtual_mirror);
   Read(t, "scenario_full_rate_bloom", full_rate_bloom);
   Read(t, "scenario_soft_particles", soft_particles);
   Read(t, "scenario_scenery_shadows", scenery_shadows);
@@ -373,6 +377,7 @@ bool Settings::Save(const std::filesystem::path& file) const {
   t.insert("scenario_exterior_shadows", exterior_shadows);
   t.insert("scenario_car_detail", car_detail);
   t.insert("scenario_full_rate_mirror", full_rate_mirror);
+  t.insert("cockpit_virtual_mirror", cockpit_virtual_mirror);
   t.insert("scenario_full_rate_bloom", full_rate_bloom);
   t.insert("scenario_soft_particles", soft_particles);
   t.insert("scenario_scenery_shadows", scenery_shadows);

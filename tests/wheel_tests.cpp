@@ -29,6 +29,11 @@ int main() {
     Check(camera.size()==2 && camera[0].camera==int(CameraAction::kFovIn) && !camera[0].xbuttons &&
           camera[1].camera==int(CameraAction::kSeatReset) && camera[1].hat_mask==8 && buttons[0].camera<0,"Camera actions");
     Check(std::string(CameraActionName(CameraAction::kSeatForward))=="CAM_SEAT_FORWARD","Camera action names");
+    auto lateral=ParseButtonBindings("CAM_SEAT_LEFT=4,CAM_SEAT_RIGHT=5");
+    Check(lateral.size()==2 && lateral[0].camera==int(CameraAction::kSeatLeft) &&
+          lateral[1].camera==int(CameraAction::kSeatRight),"Lateral camera actions");
+    Check(std::string(CameraActionName(CameraAction::kSeatLeft))=="CAM_SEAT_LEFT" &&
+          std::string(CameraActionName(CameraAction::kSeatRight))=="CAM_SEAT_RIGHT","Lateral camera action names");
     Check(ButtonsFromNames("B")==0x2000 && ButtonsFromNames("A+LB")==0x1100 && ButtonsFromNames("")==0,"Clutch button names");
 
     // Device matching.

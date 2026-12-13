@@ -76,6 +76,7 @@ struct Settings {
   bool exterior_shadows = false;  // off: the race shadow workaround
   int car_detail = 0;             // 0 console, 1 high, 2 ultra
   bool full_rate_mirror = false;
+  bool cockpit_virtual_mirror = false;
   bool full_rate_bloom = false;
   bool soft_particles = false;
   bool scenery_shadows = false;

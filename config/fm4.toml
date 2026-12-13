@@ -2,6 +2,7 @@
 # fm4-static-recomp's built-in defaults (src/built_in_defaults.cpp), which were
 # verified with FM4 on this SDK revision.
 gpu_backend = 'vulkan'
+cockpit_virtual_mirror = false
 vsync = false
 video_mode_width = 1280
 video_mode_height = 720

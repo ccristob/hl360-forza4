@@ -61,6 +61,8 @@ enum class CameraAction : uint8_t {
   kSeatForward, // CAM_SEAT_FORWARD
   kSeatBack,    // CAM_SEAT_BACK
   kSeatReset,   // CAM_SEAT_RESET: the game's own position
+  kSeatLeft,    // CAM_SEAT_LEFT
+  kSeatRight,   // CAM_SEAT_RIGHT
   kCount,
 };
 // "CAM_FOV_IN" and so on, by action.

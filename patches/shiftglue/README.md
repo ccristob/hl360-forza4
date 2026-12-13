@@ -29,6 +29,7 @@ git clone https://github.com/i2kiselev/shiftglue-sdk thirdparty\shiftglue-src
 cd thirdparty\shiftglue-src
 git checkout 72b7dd6f
 git apply --ignore-whitespace ..\..\patches\shiftglue\fm4-recomp-72b7dd6f.patch
+git apply --ignore-whitespace ..\..\patches\shiftglue\cockpit-mirror.patch
 git -c core.longpaths=true submodule update --init --depth 1 -- <every submodule except moltenvk and libadrenotools>
 ```
 

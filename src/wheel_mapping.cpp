@@ -59,7 +59,8 @@ struct Target {
 
 constexpr const char* kCameraActionNames[] = {"CAM_FOV_IN",    "CAM_FOV_OUT",  "CAM_FOV_RESET",
                                               "CAM_SEAT_UP",   "CAM_SEAT_DOWN", "CAM_SEAT_FORWARD",
-                                              "CAM_SEAT_BACK", "CAM_SEAT_RESET"};
+                                              "CAM_SEAT_BACK", "CAM_SEAT_RESET",
+                                              "CAM_SEAT_LEFT", "CAM_SEAT_RIGHT"};
 static_assert(std::size(kCameraActionNames) == size_t(CameraAction::kCount));
 
 std::optional<Target> TargetForName(std::string_view name) {

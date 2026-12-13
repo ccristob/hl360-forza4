@@ -12,13 +12,14 @@ keeps its own settings (cockpit, hood, bumper, chase). The game saves them to
 | Field of view: default | `0` or numpad `0` | `CAM_FOV_RESET` |
 | Seat up / down | Page Up / Page Down | `CAM_SEAT_UP`, `CAM_SEAT_DOWN` |
 | Seat forward / back | Home / End | `CAM_SEAT_FORWARD`, `CAM_SEAT_BACK` |
+| Seat left / right | Ctrl+Left / Ctrl+Right | `CAM_SEAT_LEFT`, `CAM_SEAT_RIGHT` |
 | Seat: default | Insert | `CAM_SEAT_RESET` |
 
 - A press moves one step: 1 degree of field of view, 1 cm of seat. Hold the
   key or button to keep going.
 - The game's own camera is the middle of each range: up to 30 degrees
   narrower or wider (kept between 10 and 120 degrees), the seat 30 cm up or
-  down and 50 cm forward or back.
+  down, 50 cm forward or back, and 30 cm left or right.
 - Change the keys in the launcher's **Controls > Camera** card. They work with
   or without the keyboard pad. **Reset all camera views** there deletes
   `fm4.camera.toml`.
@@ -31,7 +32,7 @@ keeps its own settings (cockpit, hood, bumper, chase). The game saves them to
 (`sub_822CA758`) calls for its camera and its culling view:
 
 - `sub_82390070`: the camera-to-world matrix. The seat offset moves its
-  position along the camera's up and view axes, in a copy.
+  position along the camera's up, learned forward and perpendicular lateral axes, in a copy.
 - `sub_822EC390`: the vertical field of view. The adjustment is added.
 
 The 1280x720 main view is the only one changed, so mirrors and other views

@@ -310,6 +310,8 @@ std::vector<Binding> DefaultRows() {
       camera("CAM_SEAT_DOWN", "Seat down", "Asiento abajo"),
       camera("CAM_SEAT_FORWARD", "Seat forward", "Asiento adelante"),
       camera("CAM_SEAT_BACK", "Seat back", "Asiento atrás"),
+      camera("CAM_SEAT_LEFT", "Seat left", "Asiento izquierda"),
+      camera("CAM_SEAT_RIGHT", "Seat right", "Asiento derecha"),
       camera("CAM_SEAT_RESET", "Seat: default", "Asiento: original"),
   };
 }
@@ -1665,6 +1667,8 @@ void TabGraphics(App& app) {
                                {2, L("Double", "Doble")}});
     Row(L("Full-rate mirror", "Retrovisor completo"));
     changed |= Toggle("##mirror", &s.full_rate_mirror);
+    Row(L("Virtual mirror in cockpit (Vulkan)", "Retrovisor virtual en cabina (Vulkan)"));
+    changed |= Toggle("##cockpitmirror", &s.cockpit_virtual_mirror);
     Row(L("Full-rate bloom", "Bloom completo"));
     changed |= Toggle("##bloom", &s.full_rate_bloom);
     Row(L("Soft particles", "Partículas suaves"));

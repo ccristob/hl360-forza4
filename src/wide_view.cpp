@@ -38,6 +38,18 @@ REXCVAR_DEFINE_BOOL(display_hud_edges, false, "FM4/Display",
 REXCVAR_DEFINE_BOOL(display_log_views, false, "FM4/Display",
                     "Log the perspective views the game builds every 5 s (caller, aspect)");
 
+REXCVAR_DEFINE_BOOL(cockpit_virtual_mirror, false, "FM4/Display",
+                    "Show the virtual rearview mirror in cockpit view (Vulkan)");
+
+bool Fm4CockpitVirtualMirrorEnabled() {
+#ifdef FM4_SDK_DEFINES_GPU_BACKEND
+  return REXCVAR_GET(cockpit_virtual_mirror) &&
+         rex::cvar::Query<std::string>("gpu_backend") == "vulkan";
+#else
+  return false;
+#endif
+}
+
 namespace fm4::wide_view {
 namespace {
 constexpr float k16x9 = 16.0f / 9.0f;

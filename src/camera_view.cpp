@@ -1,5 +1,5 @@
 // The in-game camera, adjusted live: a narrower or wider field of view and the
-// seat (the eye) moved up, down, forward or back, from keys (keybind_camera_*)
+// seat (the eye) moved up, down, forward, back, left or right, from keys (keybind_camera_*)
 // and wheel buttons (CAM_* in wheel_buttons). Each camera view keeps its own
 // adjustments, saved to fm4.camera.toml next to the exe as they change.
 //
@@ -50,8 +50,10 @@ REXCVAR_DEFINE_STRING(keybind_camera_seat_down, "PageDown", "FM4/Camera", "Seat 
 REXCVAR_DEFINE_STRING(keybind_camera_seat_forward, "Home", "FM4/Camera", "Seat forward");
 REXCVAR_DEFINE_STRING(keybind_camera_seat_back, "End", "FM4/Camera", "Seat back");
 REXCVAR_DEFINE_STRING(keybind_camera_seat_reset, "Insert", "FM4/Camera", "The game's seat position");
+REXCVAR_DEFINE_STRING(keybind_camera_seat_left, "Ctrl+Left", "FM4/Camera", "Seat left");
+REXCVAR_DEFINE_STRING(keybind_camera_seat_right, "Ctrl+Right", "FM4/Camera", "Seat right");
 REXCVAR_DEFINE_STRING(camera_views, "", "FM4/Camera",
-                      "Adjustments per camera view, view=fov degrees,height m,forward m;... "
+                      "Adjustments per camera view, view=fov degrees,height m,forward m,right m;... "
                       "(written to fm4.camera.toml by the game)");
 REXCVAR_DEFINE_INT32(camera_view_axis, 0, "FM4/Camera",
                      "The seat's forward axis in the camera matrix: 1 row 0, 2 row 2, 3 column 0, "
@@ -65,7 +67,7 @@ constexpr size_t kActions = size_t(CameraAction::kCount);
 
 // The steps and ranges either side of the game's own camera.
 constexpr float kFovStep = 1.0f, kFovRange = 30.0f, kFovMin = 10.0f, kFovMax = 120.0f;
-constexpr float kSeatStep = 0.01f, kHeightRange = 0.30f, kForwardRange = 0.50f;
+constexpr float kSeatStep = 0.01f, kHeightRange = 0.30f, kForwardRange = 0.50f, kLateralRange = 0.30f;
 constexpr auto kRepeatDelay = std::chrono::milliseconds(350), kRepeatEvery = std::chrono::milliseconds(50);
 
 // --- Keys ---------------------------------------------------------------------
@@ -125,7 +127,8 @@ uint32_t KeysHeld() {
       REXCVAR_GET(keybind_camera_fov_in),     REXCVAR_GET(keybind_camera_fov_out),
       REXCVAR_GET(keybind_camera_fov_reset),  REXCVAR_GET(keybind_camera_seat_up),
       REXCVAR_GET(keybind_camera_seat_down),  REXCVAR_GET(keybind_camera_seat_forward),
-      REXCVAR_GET(keybind_camera_seat_back),  REXCVAR_GET(keybind_camera_seat_reset)};
+      REXCVAR_GET(keybind_camera_seat_back),  REXCVAR_GET(keybind_camera_seat_reset),
+      REXCVAR_GET(keybind_camera_seat_left),  REXCVAR_GET(keybind_camera_seat_right)};
   const uint8_t mods = LiveModifiers();
   uint32_t held = 0;
   for (size_t i = 0; i < kActions; ++i) {
@@ -137,8 +140,8 @@ uint32_t KeysHeld() {
 // --- Adjustments ------------------------------------------------------------
 
 struct Adjust {
-  float fov = 0, height = 0, forward = 0;  // degrees, metres
-  bool Zero() const { return fov == 0 && height == 0 && forward == 0; }
+  float fov = 0, height = 0, forward = 0, lateral = 0;  // degrees, metres
+  bool Zero() const { return fov == 0 && height == 0 && forward == 0 && lateral == 0; }
 };
 
 std::mutex g_mutex;
@@ -181,14 +184,16 @@ void Load() {
     uint32_t view = 0;
     std::from_chars(entry.data(), entry.data() + eq, view);
     std::string_view values = entry.substr(eq + 1);
-    float v[3] = {};
+    float v[4] = {};
     for (float& f : v) {
+      if (values.empty()) break;  // Older files have only three values.
       const size_t comma = values.find(',');
       f = Parse(values.substr(0, comma));
       values = comma == std::string_view::npos ? std::string_view() : values.substr(comma + 1);
     }
     Adjust a{std::clamp(v[0], -kFovRange, kFovRange), std::clamp(v[1], -kHeightRange, kHeightRange),
-             std::clamp(v[2], -kForwardRange, kForwardRange)};
+             std::clamp(v[2], -kForwardRange, kForwardRange),
+             std::clamp(v[3], -kLateralRange, kLateralRange)};
     if (!a.Zero()) g_views[view] = a;
   }
 }
@@ -199,7 +204,7 @@ void Save() {
   for (const auto& [view, a] : g_views) {
     if (a.Zero()) continue;
     if (!views.empty()) views += ';';
-    views += fmt::format("{}={:.1f},{:.3f},{:.3f}", view, a.fov, a.height, a.forward);
+    views += fmt::format("{}={:.1f},{:.3f},{:.3f},{:.3f}", view, a.fov, a.height, a.forward, a.lateral);
   }
   rex::cvar::SetFlagByName("camera_views", views);
   const auto file = ConfigFile();
@@ -229,13 +234,16 @@ void Step(Adjust& a, CameraAction action) {
     case CameraAction::kSeatDown: a.height -= kSeatStep; break;
     case CameraAction::kSeatForward: a.forward += kSeatStep; break;
     case CameraAction::kSeatBack: a.forward -= kSeatStep; break;
-    case CameraAction::kSeatReset: a.height = a.forward = 0; break;
+    case CameraAction::kSeatReset: a.height = a.forward = a.lateral = 0; break;
+    case CameraAction::kSeatLeft: a.lateral -= kSeatStep; break;
+    case CameraAction::kSeatRight: a.lateral += kSeatStep; break;
     default: break;
   }
   // Whole steps, so repeated presses come back to exactly 0.
   a.fov = std::clamp(std::round(a.fov / kFovStep) * kFovStep, -kFovRange, kFovRange);
   a.height = std::clamp(std::round(a.height / kSeatStep) * kSeatStep, -kHeightRange, kHeightRange);
   a.forward = std::clamp(std::round(a.forward / kSeatStep) * kSeatStep, -kForwardRange, kForwardRange);
+  a.lateral = std::clamp(std::round(a.lateral / kSeatStep) * kSeatStep, -kLateralRange, kLateralRange);
 }
 
 // Once a frame, from the main view: the held actions change this view's
@@ -245,8 +253,8 @@ void Tick(uint32_t view) {
   if (view != g_view) {
     g_view = view;
     const Adjust a = g_views.count(view) ? g_views[view] : Adjust{};
-    REXLOG_INFO("Camera: view {} (field of view {:+.0f} deg, seat height {:+.0f} cm, forward {:+.0f} cm)", view,
-                a.fov, a.height * 100, a.forward * 100);
+    REXLOG_INFO("Camera: view {} (field of view {:+.0f} deg, seat height {:+.0f} cm, forward {:+.0f} cm, lateral {:+.0f} cm)", view,
+                a.fov, a.height * 100, a.forward * 100, a.lateral * 100);
   }
   const uint32_t held = KeysHeld() | wheel::CameraHeld();
   const auto now = Clock::now();
@@ -268,8 +276,8 @@ void Tick(uint32_t view) {
   g_was_held = held;
   if (stepped) {
     const Adjust& a = g_views[view];
-    REXLOG_INFO("Camera: view {} field of view {:+.0f} deg, seat height {:+.0f} cm, forward {:+.0f} cm", view, a.fov,
-                a.height * 100, a.forward * 100);
+    REXLOG_INFO("Camera: view {} field of view {:+.0f} deg, seat height {:+.0f} cm, forward {:+.0f} cm, lateral {:+.0f} cm", view, a.fov,
+                a.height * 100, a.forward * 100, a.lateral * 100);
     g_dirty = true;
     g_changed = now;
   }
@@ -374,7 +382,7 @@ extern "C" void sub_82390070(PPCContext& __restrict ctx, uint8_t* base) {
     if (!g_axis) Learn(m, view);
   }
   const Adjust* a = Current(view);
-  if (!a || (!a->height && !a->forward)) return;
+  if (!a || (!a->height && !a->forward && !a->lateral)) return;
   // The eye moves along the camera's up axis (row 1 or column 1, alike for a
   // level camera) and the learned forward axis (row 2 until it is learned).
   const int candidate = g_axis ? std::abs(g_axis) - 1 : 1;
@@ -384,7 +392,16 @@ extern "C" void sub_82390070(PPCContext& __restrict ctx, uint8_t* base) {
   for (float& v : up) v = up_length > 0 ? v / up_length : 0.0f;
   Axis(m, candidate, axis);
   const float forward = a->forward * float(g_axis < 0 ? -1 : 1);
-  for (int i = 0; i < 3; ++i) m[12 + i] += up[i] * a->height + axis[i] * forward;
+  // The lateral axis is perpendicular to up and the signed forward axis.
+  // Positive lateral is right in the assumed right-handed seat basis.
+  const float sign = g_axis < 0 ? -1.0f : 1.0f;
+  float right[3] = {sign * (up[1] * axis[2] - up[2] * axis[1]),
+                    sign * (up[2] * axis[0] - up[0] * axis[2]),
+                    sign * (up[0] * axis[1] - up[1] * axis[0])};
+  const float right_length = std::sqrt(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+  for (float& v : right) v = right_length > 0 ? v / right_length : 0.0f;
+  for (int i = 0; i < 3; ++i)
+    m[12 + i] += up[i] * a->height + axis[i] * forward + right[i] * a->lateral;
   const uint32_t copy = ctx.r1.u32 + 0x70;
   for (int i = 0; i < 16; ++i) REX_STORE_U32(copy + 4 * i, std::bit_cast<uint32_t>(m[i]));
   ctx.r3.u64 = copy;

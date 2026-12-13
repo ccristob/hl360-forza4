@@ -16,6 +16,7 @@ if(EXISTS "${FM4_SDL3_ROOT}/cmake/SDL3Config.cmake")
     set(SDL3_DIR "${FM4_SDL3_ROOT}/cmake" CACHE PATH "SDL3 package directory" FORCE)
 endif()
 
+include(cmake/cockpit-mirror.cmake)
 include(generated/rexglue.cmake)
 
 # Sources
